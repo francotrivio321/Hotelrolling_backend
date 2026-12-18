@@ -1,6 +1,18 @@
 import mongoose, { Schema } from "mongoose";
 
 export const ESTADOS_RESERVA = ["confirmada", "pendiente", "cancelada"];
+export const ESTADOS_PAGO = ["sin_pagar", "en_proceso", "aprobado", "rechazado"];
+
+// Datos del cobro con Mercado Pago: la reserva se confirma recién cuando el pago queda aprobado
+const pagoSchema = new Schema(
+  {
+    estado: { type: String, enum: ESTADOS_PAGO, default: "sin_pagar" },
+    preferenciaId: { type: String, default: "" },
+    pagoId: { type: String, default: "" },
+    fechaPago: { type: Date, default: null },
+  },
+  { _id: false }
+);
 
 const reservaSchema = new Schema(
   {
@@ -41,13 +53,17 @@ const reservaSchema = new Schema(
     estado: {
       type: String,
       enum: ESTADOS_RESERVA,
-      default: "confirmada",
+      default: "pendiente",
     },
     comentarios: {
       type: String,
       trim: true,
       maxLength: [300, "Los comentarios no pueden superar los 300 caracteres"],
       default: "",
+    },
+    pago: {
+      type: pagoSchema,
+      default: () => ({}),
     },
   },
   { timestamps: true }
