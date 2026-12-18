@@ -1,6 +1,12 @@
 import Habitacion from "../models/habitacion.js";
 import Reserva, { ESTADOS_RESERVA } from "../models/reserva.js";
 import { enviarError } from "../utils/respuestasHttp.js";
+import {
+  buscarPagoDeReserva,
+  crearPreferenciaPago,
+  obtenerPago,
+  pagosConfigurados,
+} from "../utils/mercadoPago.js";
 
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 
@@ -106,7 +112,8 @@ export const crearReserva = async (req, res) => {
       huespedes: Number(huespedes),
       noches,
       precioTotal,
-      estado: "confirmada",
+      // Queda pendiente hasta que Mercado Pago apruebe el pago (C27)
+      estado: "pendiente",
       comentarios: String(comentarios ?? "").trim(),
     });
 
@@ -127,7 +134,7 @@ export const crearReserva = async (req, res) => {
       .populate("usuario", "nombre email");
 
     res.status(201).json({
-      mensaje: `¡Reserva confirmada! Habitación #${habitacion.numero} por ${noches} noche(s).`,
+      mensaje: `Reserva registrada: habitación #${habitacion.numero} por ${noches} noche(s). Se confirma al aprobarse el pago.`,
       reserva,
     });
   } catch (error) {
@@ -252,5 +259,155 @@ export const eliminarReserva = async (req, res) => {
   } catch (error) {
     console.error("Error en eliminarReserva:", error.message);
     return enviarError(res, 500, "No se pudo eliminar la reserva.", "Intenta nuevamente en unos minutos.");
+  }
+};
+
+// ---------- Pago con Mercado Pago (Checkout Pro) ----------
+
+const ESTADO_PAGO_SEGUN_MP = {
+  approved: "aprobado",
+  rejected: "rechazado",
+  cancelled: "rechazado",
+  refunded: "rechazado",
+  charged_back: "rechazado",
+  pending: "en_proceso",
+  in_process: "en_proceso",
+  authorized: "en_proceso",
+  in_mediation: "en_proceso",
+};
+
+const MENSAJE_SEGUN_PAGO = {
+  aprobado: "¡Pago aprobado! Tu reserva quedó confirmada.",
+  en_proceso: "Mercado Pago está procesando el pago. La reserva se confirma cuando se acredite.",
+  rechazado: "El pago fue rechazado. Puedes intentarlo nuevamente desde Mis Reservas.",
+  sin_pagar: "Todavía no se registró ningún pago para esta reserva.",
+};
+
+const poblarReserva = (consulta) =>
+  consulta
+    .populate("habitacion", "numero nombre tipo precio imagen capacidad")
+    .populate("usuario", "nombre email");
+
+/**
+ * Aplica a la reserva el estado de un pago leído de Mercado Pago.
+ * Solo cuenta un pago aprobado de esta misma reserva y por el total en pesos.
+ */
+const aplicarPago = async (reserva, pago) => {
+  if (!pago || String(pago.external_reference) !== String(reserva._id)) return reserva;
+  if (reserva.pago?.estado === "aprobado") return reserva;
+
+  let estadoPago = ESTADO_PAGO_SEGUN_MP[pago.status] || "en_proceso";
+  const montoCorrecto =
+    pago.currency_id === "ARS" && Number(pago.transaction_amount) >= Number(reserva.precioTotal);
+  if (estadoPago === "aprobado" && !montoCorrecto) estadoPago = "rechazado";
+
+  reserva.pago.estado = estadoPago;
+  reserva.pago.pagoId = String(pago.id);
+  if (estadoPago === "aprobado") {
+    reserva.pago.fechaPago = pago.date_approved ? new Date(pago.date_approved) : new Date();
+    // Una reserva cancelada mientras se pagaba no se reactiva sola: la revisa el administrador
+    if (reserva.estado === "pendiente") reserva.estado = "confirmada";
+  }
+  await reserva.save();
+  return reserva;
+};
+
+const errorPagosNoConfigurados = (res) =>
+  enviarError(
+    res,
+    500,
+    "Los pagos online no están disponibles en este momento.",
+    "Intenta más tarde o comunícate desde la sección Contacto."
+  );
+
+// Dirección pública del webhook (en Render llega por https detrás de un proxy)
+const urlWebhook = (req) => {
+  const protocolo = String(req.headers["x-forwarded-proto"] || req.protocol).split(",")[0].trim();
+  return `${protocolo}://${req.get("host")}/api/reservas/pago/webhook`;
+};
+
+export const iniciarPagoReserva = async (req, res) => {
+  try {
+    if (!pagosConfigurados()) return errorPagosNoConfigurados(res);
+
+    const reserva = await Reserva.findById(req.params.id).populate("habitacion", "numero nombre");
+    if (!reserva) return enviarError(res, 404, "La reserva no existe.", "Actualiza el listado de tus reservas.");
+    if (reserva.usuario.toString() !== req.user.id) {
+      return enviarError(res, 403, "Solo puedes pagar tus propias reservas.", "Inicia sesión con la cuenta que reservó.");
+    }
+    if (reserva.estado !== "pendiente" || reserva.pago?.estado === "aprobado") {
+      return enviarError(
+        res,
+        400,
+        `Esta reserva está ${reserva.estado} y no necesita pago.`,
+        "Revisa el estado de la reserva en Mis Reservas."
+      );
+    }
+    if (reserva.fechaSalida <= hoyArgentina()) {
+      return enviarError(res, 400, "Esta estadía ya finalizó.", "Haz una nueva reserva con fechas próximas.");
+    }
+    if (!reserva.habitacion) {
+      return enviarError(res, 409, "La habitación de esta reserva ya no existe.", "Cancela la reserva y crea una nueva.");
+    }
+
+    const { id, urlPago } = await crearPreferenciaPago({
+      reserva,
+      habitacion: reserva.habitacion,
+      urlNotificacion: urlWebhook(req),
+    });
+    reserva.pago.preferenciaId = id;
+    await reserva.save();
+
+    res.status(200).json({ mensaje: "Redirigiendo a Mercado Pago.", urlPago });
+  } catch (error) {
+    console.error("Error en iniciarPagoReserva:", error.message);
+    return enviarError(res, 500, "No se pudo iniciar el pago con Mercado Pago.", "Intenta nuevamente en unos minutos.");
+  }
+};
+
+export const verificarPagoReserva = async (req, res) => {
+  try {
+    const reserva = await Reserva.findById(req.params.id);
+    if (!reserva) return enviarError(res, 404, "La reserva no existe.", "Actualiza el listado de tus reservas.");
+    if (reserva.usuario.toString() !== req.user.id && req.user.rol !== "admin") {
+      return enviarError(res, 403, "No tienes permiso para ver este pago.", "Inicia sesión con la cuenta que reservó.");
+    }
+
+    if (reserva.pago?.estado !== "aprobado") {
+      if (!pagosConfigurados()) return errorPagosNoConfigurados(res);
+      const pagoId = String(req.body?.pagoId ?? "").trim();
+      const pago = pagoId ? await obtenerPago(pagoId) : await buscarPagoDeReserva(reserva._id);
+      if (pagoId && String(pago?.external_reference) !== String(reserva._id)) {
+        return enviarError(res, 400, "Ese pago no corresponde a esta reserva.", "Vuelve a Mis Reservas e intenta nuevamente.");
+      }
+      await aplicarPago(reserva, pago);
+    }
+
+    const actualizada = await poblarReserva(Reserva.findById(reserva._id));
+    res.status(200).json({ mensaje: MENSAJE_SEGUN_PAGO[actualizada.pago.estado], reserva: actualizada });
+  } catch (error) {
+    console.error("Error en verificarPagoReserva:", error.message);
+    return enviarError(res, 500, "No se pudo consultar el pago en Mercado Pago.", "Intenta nuevamente en unos minutos.");
+  }
+};
+
+// Aviso automático de Mercado Pago: se vuelve a consultar el pago, así un aviso falso no confirma nada
+export const recibirNotificacionPago = async (req, res) => {
+  try {
+    const tipo = req.body?.type || req.query.type || req.query.topic;
+    const pagoId = req.body?.data?.id || req.query["data.id"] || (req.query.topic === "payment" ? req.query.id : "");
+    if (tipo !== "payment" || !pagoId || !pagosConfigurados()) return res.sendStatus(200);
+
+    const pago = await obtenerPago(String(pagoId));
+    const reservaId = String(pago?.external_reference || "");
+    if (/^[a-f\d]{24}$/i.test(reservaId)) {
+      const reserva = await Reserva.findById(reservaId);
+      if (reserva) await aplicarPago(reserva, pago);
+    }
+    res.sendStatus(200);
+  } catch (error) {
+    console.error("Error en recibirNotificacionPago:", error.message);
+    // Un error hace que Mercado Pago reintente el aviso más tarde
+    res.sendStatus(500);
   }
 };
