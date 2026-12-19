@@ -999,10 +999,10 @@
                   "pm.test(\"Responde 201\", () => pm.response.to.have.status(201));",
                   "pm.test(\"Calcula 2 noches y el total en el servidor\", () => {",
                   "  const r = pm.response.json().reserva;",
+                  "  pm.collectionVariables.set(\"reservaId\", r._id);",
                   "  pm.expect(r.noches).to.eql(2);",
                   "  pm.expect(r.precioTotal).to.eql(r.habitacion.precio * 2);",
-                  "  pm.expect(r.estado).to.eql(\"confirmada\");",
-                  "  pm.collectionVariables.set(\"reservaId\", r._id);",
+                  "  pm.expect(r.estado).to.eql(\"pendiente\");",
                   "});"
                 ]
               }
