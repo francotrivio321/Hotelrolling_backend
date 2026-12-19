@@ -1001,7 +1001,7 @@
                   "  const r = pm.response.json().reserva;",
                   "  pm.expect(r.noches).to.eql(2);",
                   "  pm.expect(r.precioTotal).to.eql(r.habitacion.precio * 2);",
-                  "  pm.expect(r.estado).to.eql(\"confirmada\");",
+                  "  pm.expect(r.estado).to.eql(\"pendiente\");",
                   "  pm.collectionVariables.set(\"reservaId\", r._id);",
                   "});"
                 ]
