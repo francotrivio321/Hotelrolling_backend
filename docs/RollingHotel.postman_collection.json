@@ -1,0 +1,2311 @@
+{
+  "info": {
+    "name": "Rolling Grand Hotel API",
+    "description": "Colección de QA de la API de Rolling Grand Hotel (usuarios, habitaciones, reservas y contacto).\n\nCómo usarla:\n1. Levantar el backend (local: pnpm dev o pnpm dev:demo; producción: la URL de Render).\n2. Ajustar la variable baseUrl de la colección (por defecto http://localhost:3001/api).\n3. Correrla completa en orden con el Collection Runner: cada request tiene tests y algunos guardan datos (ids, fechas) para los siguientes.\n\nLa sesión usa la cookie httpOnly \"token\": Postman la guarda sola al iniciar sesión y la borra al cerrar sesión.\nUsa los usuarios del seed (admin y cliente). Crea un usuario, una reserva, un mensaje de contacto y una habitación de prueba, y al final borra el usuario, la reserva y la habitación.\n\nCódigos cubiertos: 200, 201, 400, 401, 403, 404 y 409.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001/api"
+    },
+    {
+      "key": "adminEmail",
+      "value": "admin@rollinghotel.com"
+    },
+    {
+      "key": "adminPassword",
+      "value": "Admin123!"
+    },
+    {
+      "key": "clienteEmail",
+      "value": "cliente@rollinghotel.com"
+    },
+    {
+      "key": "clientePassword",
+      "value": "Cliente123!"
+    },
+    {
+      "key": "nuevoPassword",
+      "value": "Prueba123!"
+    },
+    {
+      "key": "sufijo",
+      "value": ""
+    },
+    {
+      "key": "nuevoEmail",
+      "value": ""
+    },
+    {
+      "key": "nuevoUsuarioId",
+      "value": ""
+    },
+    {
+      "key": "adminId",
+      "value": ""
+    },
+    {
+      "key": "habitacionId",
+      "value": ""
+    },
+    {
+      "key": "fechaEntrada",
+      "value": ""
+    },
+    {
+      "key": "fechaSalida",
+      "value": ""
+    },
+    {
+      "key": "reservaId",
+      "value": ""
+    },
+    {
+      "key": "numeroNuevo",
+      "value": ""
+    },
+    {
+      "key": "habitacionNuevaId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Estado de la API",
+      "description": "Salud del servidor y 404 de rutas inexistentes.",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sufijo único por corrida para no repetir emails ni números de habitación",
+                  "pm.collectionVariables.set(\"sufijo\", String(Date.now()).slice(-6));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"La API está operativa\", () => pm.expect(pm.response.json().ok).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ruta inexistente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/no-existe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "no-existe"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Error con el formato de la API (404)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(404);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Autenticación y registro",
+      "description": "Registro, login, perfil y sus errores.",
+      "item": [
+        {
+          "name": "Cerrar sesión previa",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perfil sin sesión",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/perfil",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "perfil"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Error con el formato de la API (401)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(401);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login con datos inválidos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"correo-invalido\",\n  \"password\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});",
+                  "pm.test(\"Lista los campos con error\", () => pm.expect(pm.response.json().detalles).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login con clave incorrecta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"ClaveIncorrecta1!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Error con el formato de la API (401)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(401);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registro con contraseña débil",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/registro",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "registro"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Usuario QA\",\n  \"email\": \"qa-debil@example.com\",\n  \"password\": \"123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registro de cliente nuevo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/registro",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "registro"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Usuario QA\",\n  \"email\": \"{{nuevoEmail}}\",\n  \"password\": \"{{nuevoPassword}}\",\n  \"telefono\": \"+54 381 555-0000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"nuevoEmail\", \"qa\" + pm.collectionVariables.get(\"sufijo\") + \"@example.com\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Crea un cliente\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.usuario.rol).to.eql(\"cliente\");",
+                  "  pm.collectionVariables.set(\"nuevoUsuarioId\", j.usuario._id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registro con email repetido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/registro",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "registro"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Usuario QA\",\n  \"email\": \"{{nuevoEmail}}\",\n  \"password\": \"{{nuevoPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error con el formato de la API (409)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(409);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reenviar código a un email inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/reenviar-codigo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "reenviar-codigo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"no-existe-{{sufijo}}@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Error con el formato de la API (404)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(404);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verificar con código de formato inválido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/verificar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "verificar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{nuevoEmail}}\",\n  \"codigo\": \"12\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{clienteEmail}}\",\n  \"password\": \"{{clientePassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve el usuario y deja la cookie de sesión\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.usuario).to.have.property(\"_id\");",
+                  "  pm.expect(pm.cookies.has(\"token\")).to.be.true;",
+                  "});",
+                  "pm.test(\"Entra como cliente\", () => pm.expect(pm.response.json().usuario.rol).to.eql(\"cliente\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perfil con sesión",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/perfil",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "perfil"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve el perfil sin la contraseña\", () => {",
+                  "  const u = pm.response.json().usuario;",
+                  "  pm.expect(u.email).to.eql(pm.collectionVariables.get(\"clienteEmail\"));",
+                  "  pm.expect(u).to.not.have.property(\"password\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Habitaciones (público y permisos)",
+      "description": "Catálogo, detalle, filtros y bloqueo para clientes.",
+      "item": [
+        {
+          "name": "Listar habitaciones",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones?pagina=1&limite=6",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones"
+              ],
+              "query": [
+                {
+                  "key": "pagina",
+                  "value": "1"
+                },
+                {
+                  "key": "limite",
+                  "value": "6"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve la página del catálogo\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.habitaciones).to.be.an(\"array\");",
+                  "  pm.expect(j.paginaActual).to.eql(1);",
+                  "  const habilitada = j.habitaciones.find((h) => h.disponible);",
+                  "  pm.expect(habilitada).to.exist;",
+                  "  pm.collectionVariables.set(\"habitacionId\", habilitada._id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filtro con una sola fecha",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones?fechaEntrada=2027-05-10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones"
+              ],
+              "query": [
+                {
+                  "key": "fechaEntrada",
+                  "value": "2027-05-10"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detalle de habitación",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones/{{habitacionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones",
+                "{{habitacionId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve la habitación y sus fechas ocupadas\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.habitacion._id).to.eql(pm.collectionVariables.get(\"habitacionId\"));",
+                  "  pm.expect(j.fechasReservadas).to.be.an(\"array\");",
+                  "});",
+                  "// Busca 2 noches libres dentro de la temporada para la reserva de la carpeta 03",
+                  "const j = pm.response.json();",
+                  "const dia = (fecha) => new Date(fecha).toISOString().slice(0, 10);",
+                  "const sumar = (iso, dias) => {",
+                  "  const d = new Date(iso + \"T00:00:00Z\");",
+                  "  d.setUTCDate(d.getUTCDate() + dias);",
+                  "  return d.toISOString().slice(0, 10);",
+                  "};",
+                  "const hoy = new Date().toISOString().slice(0, 10);",
+                  "const inicio = dia(j.habitacion.fechaInicioDisponible);",
+                  "const fin = dia(j.habitacion.fechaFinDisponible);",
+                  "const ocupadas = j.fechasReservadas.map((r) => [dia(r.fechaEntrada), dia(r.fechaSalida)]);",
+                  "let entrada = sumar(inicio > hoy ? inicio : hoy, 30);",
+                  "while (ocupadas.some(([e, s]) => e < sumar(entrada, 2) && s > entrada)) entrada = sumar(entrada, 1);",
+                  "pm.test(\"Hay 2 noches libres en la temporada\", () => pm.expect(sumar(entrada, 2) <= fin).to.be.true);",
+                  "pm.collectionVariables.set(\"fechaEntrada\", entrada);",
+                  "pm.collectionVariables.set(\"fechaSalida\", sumar(entrada, 2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Habitación inexistente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones/65f000000000000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones",
+                "65f000000000000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Error con el formato de la API (404)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(404);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Habitación con id inválido",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones/id-invalido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones",
+                "id-invalido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear habitación como cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": 9999,\n  \"nombre\": \"No debería crearse\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Error con el formato de la API (403)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(403);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Reservas (cliente)",
+      "description": "Reserva, cruce de fechas 409, historial y cancelación.",
+      "item": [
+        {
+          "name": "Reserva con salida antes de la entrada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"habitacionId\": \"{{habitacionId}}\",\n  \"fechaEntrada\": \"{{fechaSalida}}\",\n  \"fechaSalida\": \"{{fechaEntrada}}\",\n  \"huespedes\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear reserva",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"habitacionId\": \"{{habitacionId}}\",\n  \"fechaEntrada\": \"{{fechaEntrada}}\",\n  \"fechaSalida\": \"{{fechaSalida}}\",\n  \"huespedes\": 1,\n  \"comentarios\": \"Reserva de prueba de QA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Calcula 2 noches y el total en el servidor\", () => {",
+                  "  const r = pm.response.json().reserva;",
+                  "  pm.collectionVariables.set(\"reservaId\", r._id);",
+                  "  pm.expect(r.noches).to.eql(2);",
+                  "  pm.expect(r.precioTotal).to.eql(r.habitacion.precio * 2);",
+                  "  pm.expect(r.estado).to.eql(\"pendiente\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reserva que se cruza con otra",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"habitacionId\": \"{{habitacionId}}\",\n  \"fechaEntrada\": \"{{fechaEntrada}}\",\n  \"fechaSalida\": \"{{fechaSalida}}\",\n  \"huespedes\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error con el formato de la API (409)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(409);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mis reservas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reservas/mis-reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas",
+                "mis-reservas"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Incluye la reserva creada\", () => {",
+                  "  const ids = pm.response.json().reservas.map((r) => r._id);",
+                  "  pm.expect(ids).to.include(pm.collectionVariables.get(\"reservaId\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar todas las reservas como cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Error con el formato de la API (403)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(403);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelar mi reserva",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reservas/{{reservaId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas",
+                "{{reservaId}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"cancelada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Queda cancelada\", () => pm.expect(pm.response.json().reserva.estado).to.eql(\"cancelada\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reactivar mi reserva como cliente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reservas/{{reservaId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas",
+                "{{reservaId}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"confirmada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Error con el formato de la API (403)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(403);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Contacto",
+      "description": "Formulario público y listado solo para admin.",
+      "item": [
+        {
+          "name": "Mensaje de contacto inválido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contacto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacto"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Al\",\n  \"email\": \"malo@\",\n  \"asunto\": \"Hi\",\n  \"mensaje\": \"Corto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enviar mensaje de contacto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contacto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacto"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Usuario QA\",\n  \"email\": \"{{nuevoEmail}}\",\n  \"asunto\": \"Consulta de prueba\",\n  \"mensaje\": \"Mensaje enviado desde la colección de QA.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Confirma la recepción\", () => pm.expect(pm.response.json().mensaje).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar mensajes como cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contacto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacto"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Error con el formato de la API (403)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(403);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 · Administración",
+      "description": "Gestión de usuarios, reservas, mensajes y habitaciones. Al final limpia lo creado.",
+      "item": [
+        {
+          "name": "Cerrar sesión del cliente",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve el usuario y deja la cookie de sesión\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.usuario).to.have.property(\"_id\");",
+                  "  pm.expect(pm.cookies.has(\"token\")).to.be.true;",
+                  "});",
+                  "pm.test(\"Entra como admin\", () => {",
+                  "  const u = pm.response.json().usuario;",
+                  "  pm.expect(u.rol).to.eql(\"admin\");",
+                  "  pm.collectionVariables.set(\"adminId\", u._id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar usuarios",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve la lista paginada\", () => pm.expect(pm.response.json().usuarios).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar todas las reservas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reservas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve la lista de reservas\", () => pm.expect(pm.response.json().reservas).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reactivar la reserva cancelada",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reservas/{{reservaId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas",
+                "{{reservaId}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"confirmada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Vuelve a quedar confirmada\", () => pm.expect(pm.response.json().reserva.estado).to.eql(\"confirmada\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Estado de reserva inválido",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reservas/{{reservaId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas",
+                "{{reservaId}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"pagada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar mensajes de contacto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contacto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacto"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve los mensajes\", () => pm.expect(pm.response.json().mensajes).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear habitación",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": \"{{numeroNuevo}}\",\n  \"nombre\": \"Habitación de prueba QA\",\n  \"tipo\": \"Simple\",\n  \"precio\": 50000,\n  \"capacidad\": 2,\n  \"descripcion\": \"Habitación creada por la colección de QA.\",\n  \"fechaInicioDisponible\": \"2027-01-01\",\n  \"fechaFinDisponible\": \"2027-12-31\",\n  \"servicios\": [\n    \"Wi-Fi de alta velocidad\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Número entre 8000 y 9998 para no chocar con las habitaciones reales",
+                  "pm.collectionVariables.set(\"numeroNuevo\", String(8000 + (Number(pm.collectionVariables.get(\"sufijo\")) % 1999)));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Crea la habitación con la imagen por defecto\", () => {",
+                  "  const h = pm.response.json().habitacion;",
+                  "  pm.expect(h.numero).to.eql(Number(pm.collectionVariables.get(\"numeroNuevo\")));",
+                  "  pm.expect(h.imagen).to.be.a(\"string\");",
+                  "  pm.collectionVariables.set(\"habitacionNuevaId\", h._id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear habitación con número repetido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": \"{{numeroNuevo}}\",\n  \"nombre\": \"Habitación repetida QA\",\n  \"tipo\": \"Simple\",\n  \"precio\": 50000,\n  \"capacidad\": 2,\n  \"descripcion\": \"No debería crearse porque el número ya existe.\",\n  \"fechaInicioDisponible\": \"2027-01-01\",\n  \"fechaFinDisponible\": \"2027-12-31\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});",
+                  "pm.test(\"Avisa que el número ya existe\", () => pm.expect(pm.response.json().mensaje).to.include(\"Ya existe\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear habitación con datos inválidos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": 0,\n  \"nombre\": \"Ab\",\n  \"tipo\": \"Inventado\",\n  \"precio\": 1,\n  \"capacidad\": 20,\n  \"descripcion\": \"Corta\",\n  \"fechaInicioDisponible\": \"2027-12-31\",\n  \"fechaFinDisponible\": \"2027-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});",
+                  "pm.test(\"Lista varios campos con error\", () => pm.expect(pm.response.json().detalles.length).to.be.above(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar habitación",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones/{{habitacionNuevaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones",
+                "{{habitacionNuevaId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numero\": \"{{numeroNuevo}}\",\n  \"nombre\": \"Habitación de prueba QA editada\",\n  \"tipo\": \"Doble\",\n  \"precio\": 65000,\n  \"capacidad\": 3,\n  \"descripcion\": \"Habitación editada por la colección de QA.\",\n  \"fechaInicioDisponible\": \"2027-01-01\",\n  \"fechaFinDisponible\": \"2027-12-31\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Guarda los cambios\", () => {",
+                  "  const h = pm.response.json().habitacion;",
+                  "  pm.expect(h.precio).to.eql(65000);",
+                  "  pm.expect(h.tipo).to.eql(\"Doble\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Borrar habitación con reservas activas",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones/{{habitacionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones",
+                "{{habitacionId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error con el formato de la API (409)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(409);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar usuario",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/{{nuevoUsuarioId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "{{nuevoUsuarioId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Usuario QA Editado\",\n  \"email\": \"{{nuevoEmail}}\",\n  \"telefono\": \"+54 381 555-0001\",\n  \"rol\": \"cliente\",\n  \"estado\": \"activo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Guarda el nombre nuevo\", () => pm.expect(pm.response.json().usuario.nombre).to.eql(\"Usuario QA Editado\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar usuario con email de otra cuenta",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/{{nuevoUsuarioId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "{{nuevoUsuarioId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Usuario QA Editado\",\n  \"email\": \"{{adminEmail}}\",\n  \"rol\": \"cliente\",\n  \"estado\": \"activo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error con el formato de la API (409)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(409);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suspender usuario",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/{{nuevoUsuarioId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "{{nuevoUsuarioId}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"suspendido\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Queda suspendido\", () => pm.expect(pm.response.json().usuario.estado).to.eql(\"suspendido\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suspender la propia cuenta",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/{{adminId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "{{adminId}}",
+                "estado"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"suspendido\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error con el formato de la API (400)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(400);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cerrar sesión del admin",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login de usuario suspendido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{nuevoEmail}}\",\n  \"password\": \"{{nuevoPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Error con el formato de la API (403)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(403);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login admin para limpiar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devuelve el usuario y deja la cookie de sesión\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.usuario).to.have.property(\"_id\");",
+                  "  pm.expect(pm.cookies.has(\"token\")).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar la reserva de prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reservas/{{reservaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservas",
+                "{{reservaId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar la habitación de prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/habitaciones/{{habitacionNuevaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "habitaciones",
+                "{{habitacionNuevaId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar el usuario de prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/{{nuevoUsuarioId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "{{nuevoUsuarioId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar un usuario que ya no existe",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/{{nuevoUsuarioId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "{{nuevoUsuarioId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Error con el formato de la API (404)\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.codigo).to.eql(404);",
+                  "  pm.expect(j.titulo).to.be.a(\"string\");",
+                  "  pm.expect(j.mensaje).to.be.a(\"string\");",
+                  "  pm.expect(j.solucion).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cerrar sesión final",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usuarios/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usuarios",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
